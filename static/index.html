@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Cirq Visualizer â€” Interactive Quantum Circuit Education</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Inter', system-ui, sans-serif; background: #0a0e17; }
+        .gradient-text {
+            background: linear-gradient(135deg, #38bdf8, #818cf8, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .gradient-border {
+            border: 1px solid transparent;
+            background: linear-gradient(#0f1520, #0f1520) padding-box,
+                        linear-gradient(135deg, rgba(56,189,248,0.3), rgba(129,140,248,0.3), rgba(196,132,252,0.3)) border-box;
+        }
+        .glow-blue { box-shadow: 0 0 20px rgba(56, 189, 248, 0.15); }
+        .glow-purple { box-shadow: 0 0 20px rgba(129, 140, 248, 0.15); }
+        .preset-card:hover { transform: translateY(-2px); }
+        .preset-card.selected {
+            border-color: #38bdf8 !important;
+            box-shadow: 0 0 20px rgba(56, 189, 248, 0.2);
+        }
+        .concept-pill { transition: all 0.3s ease; }
+        .concept-pill:hover { transform: scale(1.05); }
+
+        /* Quantum particles animation */
+        .quantum-particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: #38bdf8;
+            animation: float 6s infinite ease-in-out;
+            opacity: 0.4;
+        }
+        @keyframes float {
+            0%, 100% { transform: translateY(0) translateX(0); opacity: 0.2; }
+            25% { transform: translateY(-30px) translateX(15px); opacity: 0.6; }
+            50% { transform: translateY(-10px) translateX(-10px); opacity: 0.3; }
+            75% { transform: translateY(-40px) translateX(20px); opacity: 0.5; }
+        }
+
+        /* Loading spinner */
+        .spinner {
+            border: 3px solid #1c273d;
+            border-top: 3px solid #38bdf8;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* GIF display area */
+        .gif-display {
+            min-height: 300px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .drop-zone {
+            border: 2px dashed #243050;
+            transition: all 0.3s;
+        }
+        .drop-zone.drag-over {
+            border-color: #38bdf8;
+            background: rgba(56, 189, 248, 0.05);
+        }
+
+        /* Tabs */
+        .tab-btn.active {
+            color: #38bdf8;
+            border-bottom-color: #38bdf8;
+        }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0a0e17; }
+        ::-webkit-scrollbar-thumb { background: #243050; border-radius: 3px; }
+    </style>
+</head>
+<body class="text-gray-100 min-h-screen">
+    <!-- Ambient particles -->
+    <div class="fixed inset-0 overflow-hidden pointer-events-none" id="particles"></div>
+
+    <!-- Header -->
+    <header class="border-b border-gray-800/50 backdrop-blur-xl bg-[#0a0e17]/80 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center text-white font-bold text-sm">Q</div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight">Quantum Cirq Visualizer</h1>
+                    <p class="text-xs text-gray-500 font-mono">powered by Google Cirq</p>
+                </div>
+            </div>
+            <nav class="hidden md:flex items-center gap-6 text-sm text-gray-400">
+                <a href="#visualizer" class="hover:text-sky-400 transition">Visualizer</a>
+                <a href="#concepts" class="hover:text-sky-400 transition">Concepts</a>
+                <a href="#about" class="hover:text-sky-400 transition">About Cirq</a>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Hero -->
+    <section class="max-w-7xl mx-auto px-6 pt-16 pb-12">
+        <div class="max-w-3xl">
+            <p class="text-sky-400 font-mono text-sm mb-3 tracking-wider">QUANTUM COMPUTING EDUCATION</p>
+            <h2 class="text-4xl md:text-5xl font-black tracking-tight leading-tight mb-5">
+                Visualize <span class="gradient-text">Quantum Circuits</span><br>
+                in Motion
+            </h2>
+            <p class="text-gray-400 text-lg leading-relaxed mb-8">
+                Select a preset circuit or upload a quantum circuit image. Watch animated visualizations that explain
+                <span class="text-sky-400">superposition</span>, <span class="text-indigo-400">entanglement</span>,
+                and <span class="text-emerald-400">quantum gates</span> step by step.
+            </p>
+        </div>
+    </section>
+
+    <!-- Main Visualizer -->
+    <section class="max-w-7xl mx-auto px-6 pb-16" id="visualizer">
+        <div class="grid lg:grid-cols-5 gap-6">
+            <!-- Left Panel: Controls -->
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Tabs -->
+                <div class="flex border-b border-gray-800">
+                    <button class="tab-btn active px-4 py-3 text-sm font-medium border-b-2 border-transparent transition" data-tab="presets">
+                        Preset Circuits
+                    </button>
+                    <button class="tab-btn px-4 py-3 text-sm font-medium text-gray-500 border-b-2 border-transparent transition" data-tab="upload">
+                        Upload Image
+                    </button>
+                    <button class="tab-btn px-4 py-3 text-sm font-medium text-gray-500 border-b-2 border-transparent transition" data-tab="bloch">
+                        Bloch Sphere
+                    </button>
+                </div>
+
+                <!-- Presets Tab -->
+                <div id="tab-presets" class="space-y-3">
+                    <div id="presets-list" class="space-y-3">
+                        <!-- Filled by JS -->
+                    </div>
+                </div>
+
+                <!-- Upload Tab -->
+                <div id="tab-upload" class="hidden">
+                    <div id="drop-zone" class="drop-zone rounded-xl p-8 text-center cursor-pointer">
+                        <div class="text-4xl mb-3">ğŸ“¸</div>
+                        <p class="text-gray-300 font-medium mb-1">Drop a quantum circuit image</p>
+                        <p class="text-gray-500 text-sm mb-4">or click to browse (PNG, JPG)</p>
+                        <input type="file" id="file-input" accept="image/*" class="hidden">
+                        <button onclick="document.getElementById('file-input').click()" class="px-4 py-2 bg-sky-500/20 text-sky-400 border border-sky-500/30 rounded-lg text-sm hover:bg-sky-500/30 transition">
+                            Choose File
+                        </button>
+                    </div>
+                    <div id="upload-preview" class="hidden mt-4">
+                        <img id="preview-img" class="rounded-lg max-h-48 mx-auto border border-gray-800">
+                        <div id="upload-status" class="text-center mt-3 text-sm text-gray-400"></div>
+                    </div>
+                </div>
+
+                <!-- Bloch Tab -->
+                <div id="tab-bloch" class="hidden">
+                    <div class="gradient-border rounded-xl p-5">
+                        <h4 class="font-bomibold mb-2 flex items-center gap-2">
+                            <span class="text-xl">ğŸ”®</span> Bloch Sphere Animation
+                        </h4>
+                        <p class="text-gray-400 text-sm leading-relaxed mb-4">
+                            The Bloch sphere is a geometric representation of a single qubit state. 
+                            Watch as the state vector traces a path from |0âŸ© through superposition to |1âŸ©.
+                        </p>
+                        <button onclick="generateBloch()" class="w-full px-4 py-3 bg-gradient-to-r from-sky-500 to-indigo-500 text-white rounded-lg font-medium hover:opacity-90 transition">
+                            Generate Bloch Sphere GIF
+                        </button>
+                </div>
+                </div>
+
+                <!-- Generation Settings -->
+                <div class="gradient-border rounded-xl p-5">
+                    <h4 class="text-sm font-semibold text-gray-300 mt-3">)©™ï¸ Settings</h4>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs text-gray-500 block mb-1">QÉ…µ•Ìğ½±…‰•°ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñÍ•±•Ğ¥ô‰™É…µ•ÌµÍ•±•Ğˆ±…ÍÌô‰Üµ™Õ±°‰œµÉ…ä´àÀÀ¼ÔÀ‰½É‘•È‰½É‘•ÈµÉ…ä´ÜÀÀÉ½Õ¹‘•µ±œÁà´ÌÁä´ÈÑ•áĞµÍ´ˆø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ½ÁÑ¥½¸Ù…±Õ”ôˆÄÈˆøÄÈ€¡…ÍĞ¤ğ½½ÁÑ¥½¸ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ½ÁÑ¥½¸Ù…±Õ”ôˆÈĞˆÍ•±•Ñ•øÈĞ€¡9½Éµ…°¤ğ½½ÁÑ¥½¸ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ½ÁÑ¥½¸Ù…±Õ”ôˆÌØˆøÌØ€¡Mµ½½Ñ ¤ğ½½ÁÑ¥½¸ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ½ÁÑ¥½¸Ù…±Õ”ôˆĞàˆøĞà€¡U±ÑÉ„¤ğ½½ÁÑ¥½¸ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ğ½Í•±•Ğø(€€€€€€€€€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€€€€€ñ‘¥Øø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ±…‰•°±…ÍÌô‰Ñ•áĞµáÌÑ•áĞµÉ…ä´ÔÀÀ‰±½¬µˆ´ÄˆùMÁ••€¡µÌ½™É…µ”¤ğ½±…‰•°ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñÍ•±•Ğ¥ô‰‘ÕÉ…Ñ¥½¸µÍ•±•Ğˆ±…ÍÌô‰Üµ™Õ±°‰œµÉ…ä´àÀÀ¼ÔÀ‰½É‘•È‰½É‘•ÈµÉ…ä´ÜÀÀÉ½Õ¹‘•µ±œÁà´ÌÁä´ÈÑ•áĞµÍ´ˆø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ½ÁÑ¥½¸Ù…±Õ”ôˆàÀˆù…ÍĞ€ àÁµÌ¤ğ½½ÁÑ¥½¸ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ½ÁÑ¥½¸Ù…±Õ”ôˆÄÈÀˆÍ•±•Ñ•ù9½Éµ…°€ ÄÈÁµÌ¤ğ½½ÁÑ¥½¸ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ½ÁÑ¥½¸Ù…±Õ”ôˆÈÀÀˆùM±½Ü€ ÈÀÁµÌ¤ğ½½ÁÑ¥½¸ø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ğ½Í•±•Ğø(€€€€€€€€€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€ğ½‘¥Øø((€€€€€€€€€€€€ğ„´´I¥¡ĞA…¹•°è¥ÍÁ±…ä€´´ø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰±œéÉ¥µ½±Ì´Ìˆø(€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰É…‘¥•¹Ğµ‰½É‘•ÈÉ½Õ¹‘•´Éá°½Ù•É™±½Üµ¡¥‘‘•¸ˆø(€€€€€€€€€€€€€€€€€€€€ğ„´´¥ÍÁ±…ä!•…‘•È€´´ø(€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰™±•à¥Ñ•µÌµ•¹Ñ•È©ÕÍÑ¥™äµ‰•Ñİ••¸Áà´ÔÁä´Ì‰½É‘•Èµˆ‰½É‘•ÈµÉ…ä´àÀÀ¼ÔÀ‰œµlŒÁ˜ÄÔÈÁt¼àÀˆø(€€€€€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰™±•à¥Ñ•µÌµ•¹Ñ•È…À´Èˆø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰Ü´Ì ´ÌÉ½Õ¹‘•µ™Õ±°‰œµÉ•´ÔÀÀ¼àÀˆøğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰Ü´Ì ´ÌÉ½Õ¹‘•µ™Õ±°‰œµå•±±½Ü´ÔÀÀ¼àÀˆøğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰Ü´Ì ´ÌÉ½Õ¹‘•µ™Õ±°‰œµÉ••¸´ÔÀÀ¼àÀˆøğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€€€€€ñÍÁ…¸±…ÍÌô‰Ñ•áĞµáÌÑ•áĞµÉ…ä´ÔÀÀ™½¹Ğµµ½¹¼ˆ¥ô‰‘¥ÍÁ±…äµÑ¥Ñ±”ˆùM•±•Ğ„¥ÉÕ¥ĞÑ¼Ù¥ÍÕ…±¥é”ğ½ÍÁ…¸ø(€€€€€€€€€€€€€€€€€€€€€€€€ñ‰ÕÑÑ½¸¥ô‰‘½İ¹±½…µ‰Ñ¸ˆ±…ÍÌô‰¡¥‘‘•¸Ñ•áĞµáÌÑ•áĞµÍ­ä´ĞÀÀ¡½Ù•ÈéÑ•áĞµÍ­ä´ÌÀÀÑÉ…¹Í¥Ñ¥½¸™±•à¥Ñ•µÌµ•¹Ñ•È…À´Äˆ½¹±¥¬ô‰‘½İ¹±½…‘¥˜ ¤ˆø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñÍÙœ±…ÍÌô‰Ü´Ğ ´Ğˆ™¥±°ô‰¹½¹”ˆÍÑÉ½­”ô‰ÕÉÉ•¹Ñ½±½ÈˆÙ¥•İ	½àôˆÀ€À€ÈĞ€ÈĞˆøñÁ…Ñ ÍÑÉ½­”µ±¥¹•…Àô‰É½Õ¹ˆÍÑÉ½­”µ±¥¹•©½¥¸ô‰É½Õ¹ˆÍÑÉ½­”µİ¥‘Ñ ôˆÈˆô‰4ÄÈ€ÄÁØÙ´À€Á°´Ì´Í´Ì€Í°Ì´Í´È€á İ„È€È€À€ÀÄ´È´ÉXÕ„È€È€À€ÀÄÈ´É Ô¸ÔàÙ„Ä€Ä€À€ÀÄ¸ÜÀÜ¸ÈäÍ°Ô¸ĞÄĞ€Ô¸ĞÄÑ„Ä€Ä€À€ÀÄ¸ÈäÌ¸ÜÀİXÄå„È€È€À€ÀÄ´È€Éèˆ¼øğ½ÍÙœø(€€€€€€€€€€€€€€€€€€€€€€€€€€€½İ¹±½…%(€€€€€€€€€€€€€€€€€€€€€€€€ğ½‰ÕÑÑ½¸ø(€€€€€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€ğ„´´%¥ÍÁ±…ä€´´ø(€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰¥˜µ‘¥ÍÁ±…ä‰œµlŒÁ„Á”ÄİtÀ´Ğˆ¥ô‰¥˜µ½¹Ñ…¥¹•Èˆø(€€€€€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰Ñ•áĞµ•¹Ñ•ÈÑ•áĞµÉ…ä´ØÀÀˆø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰Ñ•áĞ´Õá°µˆ´ĞˆûŠjo¾â<ğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñÀ±…ÍÌô‰Ñ•áĞµ±œ™½¹Ğµµ•‘¥Õ´Ñ•áĞµÉ…ä´ÔÀÀˆù9¼¥ÉÕ¥ĞÍ•±•Ñ•ğ½Àø(€€€€€€€€€€€€€€€€€€€€€€€€€€€€ñÀ±…ÍÌô‰Ñ•áĞµÍ´Ñ•áĞµÉ…ä´ØÀÀµĞ´Äˆù¡½½Í”„ÁÉ•Í•Ğ½ÈÕÁ±½……¸¥µ…”Ñ¼•¹•É…Ñ”„Ù¥ÍÕ…±¥é…Ñ¥½¸ğ½Àø(€€€€€€€€€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€ğ„´´¥ÉÕ¥Ğ%¹™¼€´´ø(€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰Áà´ÔÁä´Ğ‰½É‘•ÈµĞ‰½É‘•ÈµÉ…ä´àÀÀ¼ÔÀ‰œµlŒÁ˜ÄÔÈÁt¼ØÀˆ¥ô‰¥ÉÕ¥Ğµ¥¹™¼ˆÍÑå±”ô‰‘¥ÍÁ±…äè¹½¹”ìˆø(€€€€€€€€€€€€€€€€€€€€€€€€ñ Ğ±…ÍÌô‰™½¹ĞµÍ•µ¥‰½±Ñ•áĞµÍ´µˆ´Èˆ¥ô‰¥¹™¼µ¹…µ”ˆøğ½ Ğø(€€€€€€€€€€€€€€€€€€€€€€€€ñÀ±…ÍÌô‰Ñ•áĞµÉ…ä´ĞÀÀÑ•áĞµáÌ±•…‘¥¹œµÉ•±…á•µˆ´Ìˆ¥ô‰¥¹™¼µ‘•ÍŒˆøğ½Àø(€€€€€€€€€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰™±•à™±•àµİÉ…À…À´Èˆ¥ô‰¥¹™¼µ½¹•ÁÑÌˆøğ½‘¥Øø(€€€€€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€ğ½‘¥Øø(€€€€ğ½Í•Ñ¥½¸ø((€€€€ğ„´´EÕ…¹ÑÕ´½¹•ÁÑÌM•Ñ¥½¸€´´ø(€€€€ñÍ•Ñ¥½¸±…ÍÌô‰µ…àµÜ´İá°µàµ…ÕÑ¼Áà´ØÁˆ´ÈÀˆ¥ô‰½¹•ÁÑÌˆø(€€€€€€€€ñ Ì±…ÍÌô‰Ñ•áĞ´Éá°™½¹Ğµ‰½±µˆ´ÈˆùEÕ…¹ÑÕ´5•¡…¹¥Ì½¹•ÁÑÌğ½ Ìø(€€€€€€€€ñÀ±…ÍÌô‰Ñ•áĞµÉ…ä´ÔÀÀµĞ´àˆù½É”ÁÉ¥¹¥Á±•ÌÙ¥ÍÕ…±¥é•¥¸½ÕÈ¥ÉÕ¥Ğ…¹¥µ…Ñ¥½¹Ìğ½Àø(€€€€€€€€ñ‘¥Ø±…ÍÌô‰É¥µéÉ¥µ½±Ì´Ì…À´Øˆø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰É…‘¥•¹Ğµ‰½É‘•ÈÉ½Õ¹‘•µá°À´Ø½¹•ÁĞµÁ¥±°ˆø(€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰Ü´ÄÈ ´ÄÈÉ½Õ¹‘•µá°‰œµÍ­ä´ÔÀÀ¼ÄÀ™±•à¥Ñ•µÌµ•¹Ñ•È©ÕÍÑ¥™äµ•¹Ñ•ÈÑ•áĞ´Éá°µˆ´ĞˆûÂ~2(ğ½‘¥Øø(€€€€€€€€€€€€€€€€ñ Ğ±…ÍÌô‰™½¹Ğµ‰½±Ñ•áĞµ±œµˆ´ÈÑ•áĞµÍ­ä´ĞÀÀˆùMÕÁ•ÉÁ½Í¥Ñ¥½¸ğ½ Ğø(€€€€€€€€€€€€€€€€ñÀ±…ÍÌô‰Ñ•áĞµÉ…ä´ĞÀÀÑ•áĞµÍ´±•…‘¥¹œµÉ•±…á•µˆ´Ìˆø(€€€€€€€€€€€€€€€€€€€ÅÕ‰¥Ğ…¸•á¥ÍĞ¥¸„½µ‰¥¹…Ñ¥½¸½˜ğÃŠ~¤…¹ğÇŠ~¤Í¥µÕ±Ñ…¹•½ÕÍ±ä¸Q¡”!…‘…µ…É…Ñ”€¡ ¤É•…Ñ•Ì€(€€€€€€€€€€€€€€€€€€€•ÅÕ…°ÍÕÁ•ÉÁ½Í¥Ñ¥½¸èó>#Š~¤€ô€¡ğÃŠ~¤€¬ğÇŠ~¤¤¿Š"hÈ¸(€€€€€€€€€€€€€€€€ğ½Àø(€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰™±•à¥Ñ•µÌµ•¹Ñ•È…À´ÈÑ•áĞµáÌÑ•áĞµÉ…ä´ÔÀÀˆø(€€€€€€€€€€€€€€€€€€€€ñÍÁ…¸±…ÍÌô‰Áà´ÈÁä´Ä‰œµÍ­ä´ÔÀÀ¼ÄÀÑ•áĞµÍ­ä´ĞÀÀÉ½Õ¹‘•ˆù …Ñ”ğ½ÍÁ…¸ø(€€€€€€€€€€€€€€€€€€€€ñÍÁ…¸±…ÍÌô‰Áà´ÈÁä´Ä‰œµÍ­ä´ÔÀÀ¼ÄÀÑ•áĞµÍ­ä´ĞÀÀÉ½Õ¹‘•ˆù!…‘…µ…Éğ½ÍÁ…¸ø(€€€€€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€ğ½‘¥Øø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰É…‘¥•¹Ğµ‰½É‘•ÈÉ½Õ¹‘•µá°À´Ø½¹•ÁĞµÁ¥±°ˆø(€€€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÌô‰Ü´ÄÈ ´ÄÈÉ½Õ¹‘•µá°‰œµÁÕÉÁ±”´ÔÀÀ¼ÄÀ™±•à¥Ñ•µÌµ•¹Ñ•È©ÕÍÑ¥™äµ•¹Ñ•ÈÑ•ä-2xl mb-4">ğŸ”—</div>
+                <h4 class="font-bold text-lg mb-2 text-purple-400">Entanglement</h4>
+                <p class="text-gray-400 text-sm leading-relaxed mb-3">
+                    Two qubits become correlated so that measuring one instantly determines the other. 
+                    The CNOT gate creates entanglement: |Î¦+âŸ© = (|00âŸ© + |11âŸ©)/âˆš2.
+                </p>
+                <div class="flex items-center gap-2 text-xs text-gray-500">
+                    <span class="px-2 py-1 bg-purple-500/10 text-purple-400 rounded">CNOT Gate</span>
+                    <span class="px-2 py-1 bg-purple-500/10 text-purple-400 rounded">Bell State</span>
+                </div>
+            </div>
+            <div class="gradient-border rounded-xl p-6 concept-pill">
+                <div class="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center text-2xl mb-4">ğŸ”„</div>
+                <h4 class="font-bold text-lg mb-2 text-emerald-400">Phase & Interference</h4>
+                <p class="text-gray-400 text-sm leading-relaxed mb-3">
+                    Quantum gates like T and S rotate the phase of a qubit state. Phase differences create 
+                    constructive or destructive interference â€” the key to quantum speedup.
+                </p>
+                <div class="flex items-center gap-2 text-xs text-gray-500">
+                    <span class="px-2 py-1 bg-emerald-500/10 text-emerald-400 rounded">T Gate</span>
+                    <span class="px-2 py-1 bg-emerald-500/10 text-emerald-400 rounded">S Gate</span>
+                    <span class="px-2 py-1 bg-emerald-500/10 text-emerald-400 rounded">Z Gate</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- About Cirq -->
+    <section class="max-w-7xl mx-auto px-6 pb-20" id="about">
+        <div class="gradient-border rounded-2xl p-8 md:p-12">
+            <div class="grid md:grid-cols-2 gap-10">
+                <div>
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-10 h-10 rounded-lg bg-sky-500/20 flex items-center justify-center">
+                            <svg class="w-6 h-6 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
+                            </svg>
+                        </div>
+                        <h3 class="text-2xl font-bold">What is Google Cirq?</h3>
+                    </div>
+                    <p class="text-gray-400 leading-relaxed mb-4">
+                        <strong class="text-gray-200">Cirq</strong> is Google's open-source Python framework for creating, editing, and invoking 
+                        Noisy Intermediate Scale Quantum (NISQ) circuits. It's designed to work with near-term quantum computers 
+                        and simulators.
+                    </p>
+                    <p class="text-gray-400 leading-relaxed mb-6">
+                        Cirq provides tools to precisely control quantum gates, manage qubit placement, optimize circuits for 
+                        specific hardware, and simulate results. It's used in Google's quantum supremacy experiments and is the 
+                        foundation of the Quantum AI ecosystem.
+                    </p>
+                    <a href="https://quantumai.google/cirq" target="_blank" class="inline-flex items-center gap-2 px-5 py-2.5 bg-sky-500/20 text-sky-400 border border-sky-500/30 rounded-lg text-sm font-medium hover:bg-sky-500/30 transition">
+                        Learn More at quantumai.google
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                    </a>
+                </div>
+                <div class="space-y-4">
+                    <h4 class="font-semibold text-gray-300">Key Features</h4>
+                    <div class="space-y-3">
+                        <div class="flex gap-3 items-start">
+                            <span class="text-sky-400 mt-0.5">â–¹</span>
+                            <div>
+                                <p class="text-sm font-medium">Hardware-Aware Optimization</p>
+                                <p class="text-xs text-gray-500">Optimize circuits for specific quantum processor topologies</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3 items-start">
+                            <span class="text-sky-400 mt-0.5">â–¹</span>
+                            <div>
+                                <p class="text-sm font-medium">Noise Simulation</p>
+                                <p class="text-xs text-gray-500">Model realistic quantum noise and decoherence effects</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3 items-start">
+                            <span class="text-sky-400 mt-0.5">â–¹</span>
+                            <div>
+                                <p class="text-sm font-medium">Google Quantum AI Integration</p>
+                                <p class="text-xs text-gray-500">Run circuits on Google's Sycamore & Rainbow processors</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3 items-start">
+                            <span class="text-sky-400 mt-0.5">â–¹</span>
+                            <div>
+                                <p class="text-sm font-medium">Rich Gate Library</p>
+                                <p class="text-xs text-gray-500">Hadamard, CNOT, T, S, and custom parameterized gates</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3 items-start">
+                            <span class="text-sky-400 mt-0.5">â–¹</span>
+                            <div>
+                                <p class="text-sm font-medium">Python-Native</p>
+                                <p class="text-xs text-gray-500">Integrates with NumPy, TensorFlow Quantum, and Jupyter</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-4 p-3 bg-gray-800/50 rounded-lg">
+                        <code class="text-xs text-gray-300 font-mono">
+                            <span class="text-sky-400">pip install</span> cirq
+                        </code>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="border-t border-gray-800/50 bg-[#0f1520]/50">
+        <div class="max-w-7xl mx-auto px-6 py-8 flex flex-col md:flex-row items-center justify-between gap-4">
+            <div class="text-sm text-gray-500">
+                <span class="font-semibold text-gray-400">Quantum Cirq Visualizer</span> â€” Educational Tool
+            </div>
+            <div class="flex items-center gap-6 text-sm text-gray-500">
+                <a href="https://github.com/quantumlib/Cirq" target="_blank" class="hover:text-sky-400 transition">Cirq on GitHub</a>
+                <a href="https://quantumai.google" target="_blank" class="hover:text-sky-400 transition">Google Quantum AI</a>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const API_BASE = window.location.origin;
+        let currentGifUrl = null;
+        let selectedPreset = null;
+
+        // Particles
+        (function createParticles() {
+            const container = document.getElementById('particles');
+            for (let i = 0; i < 20; i++) {
+                const p = document.createElement('div');
+                p.className = 'quantum-particle';
+                p.style.left = Math.random() * 100 + '%';
+                p.style.top = Math.random() * 100 + '%';
+                p.style.animationDelay = Math.random() * 6 + 's';
+                p.style.animationDuration = (4 + Math.random() * 4) + 's';
+                if (Math.random() > 0.5) p.style.background = '#818cf8';
+                if (Math.random() > 0.8) p.style.background = '#c084fc';
+                container.appendChild(p);
+            }
+        })();
+
+        // Tabs
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                const tab = btn.dataset.tab;
+                document.getElementById('tab-presets').classList.toggle('hidden', tab !== 'presets');
+                document.getElementById('tab-upload').classList.toggle('hidden', tab !== 'upload');
+                document.getElementById('tab-bloch').classList.toggle('hidden', tab !== 'bloch');
+            });
+        });
+
+        // Load presets
+        async function loadPresets() {
+            try {
+                const res = await fetch(`${API_BASE}/api/presets`);
+                const data = await res.json();
+                const container = document.getElementById('presets-list');
+                container.innerHTML = '';
+
+                const icons = {
+                    bell_state: 'ğŸ””',
+                    ghz_state: 'ğŸ”—',
+                    quantum_teleport: 'ğŸš€',
+                    superposition_demo: 'ğŸŒŠ',
+                    deutsch_jozsa: 'ğŸ§®',
+                };
+
+                for (const [key, preset] of Object.entries(data)) {
+                    const bard = document.createElement('div');
+                    card.className = 'preset-card gradient-border rounded-xl p-4 cursor-pointer transition-all duration-200';
+                    card.dataset.preset = key;
+                    card.innerHTML = `
+                        <div class="flex items-start gap-3">
+                            <div class="text-2xl mt-0.5">${icons[key] || 'âš›ï¸'}</div>
+                            <div class="flex-1 min-w-0">
+                                <h4 class="font-semibold text-sm">${preset.name}</h4>
+                                <p class="text-xs text-gray-500 mt-1 line-clamp-2">${preset.description}</p>
+                                <div class="flex gap-3 mt-2 text-xs text-gray-500">
+                                    <span>${preset.qubits} qubits</span>
+                                    <span>${preset.gate_count} gates</span>
+                                </div>
+                            </div>
+                            <button class="gen-btn px-3 py-1.5 bg-sky-500/20 text-sky-400 border border-sky-500/30 rounded-lg text-xs font-medium hover:bg-sky-500/30 transition flex-shrink-0" data-preset="${key}">
+                                Generate
+                            </button>
+                        </div>
+                    `;
+                    card.addEventListener('click', (e) => {
+                        if (e.target.closest('.gen-btn')) {
+                            generatePreset(key);
+                        } else {
+                            selectPreset(key, preset);
+                        }
+                    });
+                    container.appendChild(card);
+                }
+            } catch (err) {
+                document.getElementById('presets-list').innerHTML = `
+                    <div class="text-center py-8 text-gray-500 text-sm">
+                        âš ï¸ Could not load presets. Is the server running?
+                    </div>
+                `;
+            }
+        }
+
+        function selectPreset(key, preset) {
+            document.querySelectorAll('.preset-card').forEach(c => c.classList.remove('selected'));
+            document.querySelector(`[data-preset="${key}"]`)?.classList.add('selected');
+            selectedPreset = key;
+        }
+
+        async function generatePreset(presetName) {
+            showLoading(`Generating ${presetName} circuit...`);
+            const frames = document.getElementById('frames-select').value;
+            const duration = document.getElementById('duration-select').value;
+
+            try {
+                const res = await fetch(`${API_BASE}/api/generate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ preset: presetName, frames: parseInt(frames), duration: parseInt(duration) }),
+                });
+
+                if (!res.ok) throw new Error('Generation failed');
+
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                showGif(url);
+
+                // Load circuit info
+                const infoRes = await fetch(`${API_BASE}/api/preset/${presetName}`);
+                const info = await infoRes.json();
+                showCircuitInfo(info);
+            } catch (err) {
+                showError(err.message);
+            }
+        }
+
+        async function generateBloch() {
+            showLoading('Generating Bloch sphere animation...');
+            const frames = document.getElementById('frames-select').value;
+            const duration = document.getElementById('duration-select').value;
+
+            try {
+                const res = await fetch(`${API_BASE}/api/generate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type: 'bloch', frames: parseInt(frames), duration: parseInt(duration) }),
+                });
+
+                if (!res.ok) throw new Error('Generation failed');
+
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                showGif(url);
+                showCircuitInfo({
+                    name: 'Bloch Sphere',
+                    description: 'Visual representation of a single qubit state evolving on the Bloch sphere from |0âŸ© through superposition to |1âŸ©.',
+                    gates: [{ gate: 'H' }, { gate: 'T' }, { gate: 'S' }],
+                });
+            } catch (err) {
+                showError(err.message);
+            }
+        }
+
+        // File upload & drop
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+            if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', (e) => { if (e.target.files.length) handleFile(e.target.files[0]); });
+
+        async function handleFile(file) {
+            if (!file.type.startsWith('image/')) {
+                alert('Please upload an image file');
+                return;
+            }
+
+            // Show preview
+            const preview = document.getElementById('upload-preview');
+            const img = document.getElementById('preview-img');
+            const status = document.getElementById('upload-status');
+            preview.classList.remove('hidden');
+            img.src = URL.createObjectURL(file);
+            status.textContent = 'Analyzing circuit...';
+            status.className = 'text-center mt-3 text-sm text-sky-400';
+
+            showLoading('Analyzing uploaded circuit image...');
+
+            try {
+                const formData = new FormData();
+                formData.append('image', file);
+                const analyzeRes = await fetch(`${API_BASE}/api/analyze-image`, {
+                    method: 'POST',
+                    bo[¡Üº formData,
+                });
+                const analysis = await analyzeRes.json();
+
+                if (analysis.status !== 'success') throw new Error(analysis.error || 'Analysis failed');
+
+                status.textContent = `âœ³ ${analysis.message}`;
+                status.className = 'text-center mt-3 text-sm text-emerald-400';
+
+                // Generate GIF from recognized circuit
+                const frames = document.getElementById('frames-select').value;
+            const duration = document.getElementById('duration-select').value;
+                const genRes = await fetch(`${API_BASE}/api/generate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ circuit: analysis.circuit, frames: parseInt(frames), duration: parseInt(duration) }),
+                });
+
+                const blob = await genRes.blob();
+                const url = URL.createObjectURL(blob);
+                showGif(url);
+                showCircuitInfo(analysis.circuit);
+            } catch (err) {
+                status.textContent = 'âœ— ' + err.message;
+                status.className = 'text-center mt-3 text-sm text-red-400';
+                showError(err.message);
+            }
+        }
+
+        function showLoading(msg) {
+            document.getElementById('gif-container').innerHTML = `
+                <div class="text-center">
+                    <div class="spinner mx-auto mb-4"></div>
+                    <p class="text-sm text-gray-400">${msg}</p>
+                </div>
+            `;
+            document.getElementById('display-title').textContent = 'Generating...';
+            document.getElementById('download-btn').classList.add('hidden');
+            document.getElementById('circuit-info').style.display = 'none';
+        }
+
+        function showGif(url) {
+            if (currentGifUrl) URL.revokeObjectURL(currentGifUrl);
+            currentGifUrl = url;
+            document.getElementById('gif-container').innerHTML = `
+                <img src="${url}" alt="Quantum Circuit Animation" class="max-w-full rounded-lg mx-auto" style="image-rendering: pixelated;">
+            `;
+            document.getElementById('display-title').textContent = 'quantum_circuit.gif';
+            document.getElementById('download-btn').classList.remove('hidden');
+        }
+
+        function showError(msg) {
+            document.getElementById('gif-container').innerHTML = `
+                <div class="text-center text-red-400">
+                    <div class="text-4xl mb-3">âš ï¸</div>
+                    <p class="text-sm">${msg}</p>
+                    <p class="text-xs text-gray-500 mt-2">Make sure the Flask server is running on port 5000</p>
+                </div>
+            `;
+        }
+
+        function showCircuitInfo(circuit) {
+            const infoPanel = document.getElementById('circuit-info');
+            infoPanel.style.display = 'block';
+            document.getElementById('info-name').textContent = circuit.name;
+            document.getElementById('info-desc').textContent = circuit.description;
+
+            const conceptMap = {
+                'H': { label: 'Superposition', class: 'bg-sky-500/10 text-sky-400 border-sky-500/20' },
+                'CX': { label: 'Entanglement', class: 'bg-purple-500/10 text-purple-400 border-purple-500/20' },
+                'X': { label: 'Bit Flip', class: 'bg-red-500/10 text-red-400 border-red-500/20' },
+                'Z': { label: 'Phase Flip', class: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' },
+                'T': { label: 'Phase (Ï€/4)', class: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' },
+                'S': { label: 'Phase (Ï€/2)', class: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20' },
+                'M': { label: 'Measurement', class: 'bg-gray-500/10 text-gray-400 border-gray-500/20' },
+            };
+
+            const uniqueGates = [...new Set((circuit.gates || []).map(g => g.gate))];
+            document.getElementById('info-concepts').innerHTML = uniqueGates.map(g => {
+                const c = conceptMap[g] || { label: g, class: 'bg-gray-500/10 text-gray-400 border-gray-500/20' };
+                return `<span class="px-2.5 py-1 rounded-md text-xs font-medium border ${c.class}">${c.label}</span>`;
+            }).join(Q'){
+        }
+
+        function downloadGif() {
+            if (!currentGifUrl) return;
+            const a = document.createElement('a');
+            a.href = currentGifUrl;
+            a.download = 'quantum_circuit.gif';
+            a.click();
+        }
+
+        // Init
+        loadPresets();
+    </script>
+</body>
+</html>
